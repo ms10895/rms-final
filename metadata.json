@@ -1,0 +1,6 @@
+{
+  "name": "EmberPlate RMS",
+  "description": "Commercial Restaurant Management System with five integrated dashboards for live floor management, waiter order taking, kitchen display, cashier POS billing, and owner analytics in PKR.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
