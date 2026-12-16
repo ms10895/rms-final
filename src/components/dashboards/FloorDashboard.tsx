@@ -109,6 +109,7 @@ export const FloorDashboard: React.FC = () => {
   const [addTableOpen, setAddTableOpen] = useState(false);
   const [newTableNumber, setNewTableNumber] = useState('');
   const [newTableAreaId, setNewTableAreaId] = useState('');
+  const [newTableAreaName, setNewTableAreaName] = useState('Main Dining');
   const [newTableCapacity, setNewTableCapacity] = useState(4);
   const [addingTable, setAddingTable] = useState(false);
 
@@ -203,14 +204,16 @@ export const FloorDashboard: React.FC = () => {
 
   const handleCreateTable = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTableNumber.trim() || !(newTableAreaId || diningAreas[0]?.id)) return;
+    const resolvedAreaId = newTableAreaId || diningAreas[0]?.id || '';
+    if (!newTableNumber.trim() || (!resolvedAreaId && !newTableAreaName.trim())) return;
     setAddingTable(true);
     try {
       const res = await apiFetch('/api/floor/tables', {
         method: 'POST',
         body: JSON.stringify({
           tableNumber: newTableNumber.trim().toUpperCase(),
-          diningAreaId: newTableAreaId || diningAreas[0]?.id,
+          diningAreaId: resolvedAreaId || undefined,
+          diningAreaName: resolvedAreaId ? undefined : newTableAreaName.trim() || 'Main Dining',
           capacity: newTableCapacity,
         }),
       });
@@ -308,6 +311,7 @@ export const FloorDashboard: React.FC = () => {
               size="sm"
               onClick={() => {
                 setNewTableAreaId(diningAreas[0]?.id ?? '');
+                setNewTableAreaName('Main Dining');
                 setNewTableNumber('');
                 setNewTableCapacity(4);
                 setAddTableOpen(true);
@@ -935,17 +939,27 @@ export const FloorDashboard: React.FC = () => {
           </div>
           <div>
             <label className="block font-semibold mb-1">Dining Area</label>
-            <select
-              value={newTableAreaId}
-              onChange={(e) => setNewTableAreaId(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl bg-[#F8F8F8] dark:bg-[#1C1C1C] border border-neutral-200 dark:border-neutral-800"
-            >
-              {diningAreas.map((area) => (
-                <option key={area.id} value={area.id}>
-                  {area.name}
-                </option>
-              ))}
-            </select>
+            {diningAreas.length > 0 ? (
+              <select
+                value={newTableAreaId || diningAreas[0]?.id || ''}
+                onChange={(e) => setNewTableAreaId(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl bg-[#F8F8F8] dark:bg-[#1C1C1C] border border-neutral-200 dark:border-neutral-800"
+              >
+                {diningAreas.map((area) => (
+                  <option key={area.id} value={area.id}>
+                    {area.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                required
+                value={newTableAreaName}
+                onChange={(e) => setNewTableAreaName(e.target.value)}
+                placeholder="Main Dining"
+                className="w-full h-10 px-3 rounded-xl bg-[#F8F8F8] dark:bg-[#1C1C1C] border border-neutral-200 dark:border-neutral-800"
+              />
+            )}
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setAddTableOpen(false)}>

@@ -11,7 +11,8 @@ const RESERVATION_STATUSES = ['CONFIRMED', 'SEATED', 'CANCELLED', 'NO_SHOW'] as 
 
 const createTableSchema = z.object({
   tableNumber: z.string().trim().min(1, 'Table number is required').max(20),
-  diningAreaId: z.string().trim().min(1, 'Dining area is required'),
+  diningAreaId: z.string().trim().optional(),
+  diningAreaName: z.string().trim().min(1).max(60).optional(),
   capacity: z.number().int().min(1).max(40),
 });
 
@@ -198,14 +199,33 @@ floorRouter.post('/floor/tables', requireRoles('OWNER', 'ADMIN', 'MANAGER'), asy
 
   const actor = req.authUser!;
   const db = getMySqlDb();
-  const { tableNumber, diningAreaId, capacity } = parsed.data;
+  const { tableNumber, diningAreaId, diningAreaName, capacity } = parsed.data;
 
-  const areaExists = await db
-    .prepare(`SELECT id FROM dining_areas WHERE id = ? AND branch_id = ?`)
-    .get(diningAreaId, actor.branchId) as { id: string } | undefined;
-  if (!areaExists) {
-    res.status(400).json({ error: 'Selected dining area does not exist.' });
-    return;
+  let resolvedAreaId = diningAreaId?.trim() || '';
+  if (resolvedAreaId) {
+    const areaExists = await db
+      .prepare(`SELECT id FROM dining_areas WHERE id = ? AND branch_id = ?`)
+      .get(resolvedAreaId, actor.branchId) as { id: string } | undefined;
+    if (!areaExists) {
+      res.status(400).json({ error: 'Selected dining area does not exist.' });
+      return;
+    }
+  } else {
+    const targetAreaName = (diningAreaName?.trim() || 'Main Dining').slice(0, 60);
+    const existingArea = await db
+      .prepare(`SELECT id FROM dining_areas WHERE branch_id = ? AND lower(name) = ?`)
+      .get(actor.branchId, targetAreaName.toLowerCase()) as { id: string } | undefined;
+    if (existingArea) {
+      resolvedAreaId = existingArea.id;
+    } else {
+      resolvedAreaId = `area-${crypto.randomUUID().slice(0, 8)}`;
+      const countRow = await db
+        .prepare(`SELECT COUNT(*) AS c FROM dining_areas WHERE branch_id = ?`)
+        .get(actor.branchId) as { c: number };
+      await db
+        .prepare(`INSERT INTO dining_areas (id, branch_id, name, sort_order) VALUES (?, ?, ?, ?)`)
+        .run(resolvedAreaId, actor.branchId, targetAreaName, Number(countRow?.c ?? 0) + 1);
+    }
   }
 
   const dup = await db
@@ -222,7 +242,7 @@ floorRouter.post('/floor/tables', requireRoles('OWNER', 'ADMIN', 'MANAGER'), asy
   await db.prepare(
     `INSERT INTO restaurant_tables (id, branch_id, dining_area_id, table_number, capacity, guest_count, status)
      VALUES (?, ?, ?, ?, ?, 0, 'AVAILABLE')`
-  ).run(id, actor.branchId, diningAreaId, tableNumber, capacity);
+  ).run(id, actor.branchId, resolvedAreaId, tableNumber, capacity);
 
   await recordAuditLog({
     branchId: actor.branchId,

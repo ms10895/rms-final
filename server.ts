@@ -2,10 +2,9 @@ import 'dotenv/config';
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { z } from 'zod';
 import { checkMySqlConnection, getMySqlDb } from './db/mysql/client.ts';
 import { getDatabaseStatus, seedDatabase } from './db/seed.ts';
-import { recordAuditLog, requireAuth, requireRoles } from './server/auth.ts';
+import { requireAuth } from './server/auth.ts';
 import { authRouter } from './server/routes/authRoutes.ts';
 import { financeRouter } from './server/routes/financeRoutes.ts';
 import { loadFloorSnapshot, floorRouter } from './server/routes/floorRoutes.ts';
@@ -13,6 +12,7 @@ import { inventoryRouter } from './server/routes/inventoryRoutes.ts';
 import { loadMenuCatalog, menuRouter } from './server/routes/menuRoutes.ts';
 import { loadOrdersAndKitchenSnapshot, ordersRouter } from './server/routes/ordersRoutes.ts';
 import { loadPosSnapshot, posRouter } from './server/routes/posRoutes.ts';
+import { systemRouter } from './server/routes/systemRoutes.ts';
 import { usersRouter } from './server/routes/usersRoutes.ts';
 
 async function buildBootstrapPayload() {
@@ -148,46 +148,7 @@ async function startServer() {
   app.use('/api', financeRouter);
   app.use('/api', inventoryRouter);
   app.use('/api', usersRouter);
-
-  app.get('/api/db/status', requireAuth, requireRoles('OWNER', 'ADMIN'), async (_req, res) => {
-    try {
-      res.json(await getDatabaseStatus());
-    } catch (error) {
-      console.error('DB status error:', error);
-      res.status(500).json({ error: 'Unable to read MySQL database status.' });
-    }
-  });
-
-  const seedBodySchema = z.object({
-    reset: z.boolean().optional(),
-  });
-
-  app.post('/api/db/seed', requireAuth, requireRoles('OWNER', 'ADMIN'), async (req, res) => {
-    const parsed = seedBodySchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid seed request payload.' });
-      return;
-    }
-    try {
-      const reset = parsed.data.reset ?? false;
-      const status = await seedDatabase({ reset });
-      if (req.authUser) {
-        await recordAuditLog({
-          branchId: req.authUser.branchId,
-          actorId: req.authUser.id,
-          actorName: req.authUser.name,
-          action: reset ? 'RESET_AND_SEED_DATABASE' : 'VERIFY_SEED_DATABASE',
-          entityType: 'Restaurant',
-          entityId: 'rest-1',
-          details: `Triggered MySQL ${reset ? 'reset & re-seed' : 'verification'}.`,
-        });
-      }
-      res.json({ status });
-    } catch (error) {
-      console.error('DB seed error:', error);
-      res.status(500).json({ error: 'Unable to seed local database.' });
-    }
-  });
+  app.use('/api', systemRouter);
 
   app.get('/api/bootstrap', requireAuth, async (_req, res) => {
     try {

@@ -87,7 +87,7 @@ const EMPLOYEE_SEED_ROWS: [string, string, string, string, string, number, strin
   ['emp-cashier', 'usr-cashier', 'Sana Farooq', 'Lead POS Cashier', '+92 305 4100109', toPaisa(58000), 'Evening Shift (4 PM - 1 AM)'],
 ];
 
-async function ensurePermissionsAndEmployeesSeeded(tx: ReturnType<typeof getMySqlDb>) {
+async function ensurePermissionsSeeded(tx: ReturnType<typeof getMySqlDb>) {
   const insertPerm = tx.prepare(
     `INSERT IGNORE INTO permissions (id, code, module, description) VALUES (?, ?, ?, ?)`
   );
@@ -101,12 +101,23 @@ async function ensurePermissionsAndEmployeesSeeded(tx: ReturnType<typeof getMySq
       await insertRolePerm.run(roleId, permId);
     }
   }
+}
+
+async function ensurePermissionsAndEmployeesSeeded(tx: ReturnType<typeof getMySqlDb>) {
+  await ensurePermissionsSeeded(tx);
 
   const insertEmp = tx.prepare(
     `INSERT IGNORE INTO employees (id, user_id, branch_id, full_name, designation, phone, monthly_salary_paisa, shift_label)
      VALUES (?, ?, 'br-gulberg', ?, ?, ?, ?, ?)`
   );
-  for (const emp of EMPLOYEE_SEED_ROWS) await insertEmp.run(...emp);
+  for (const emp of EMPLOYEE_SEED_ROWS) {
+    const userExists = await tx
+      .prepare(`SELECT id FROM users WHERE id = ?`)
+      .get(emp[1]) as { id: string } | undefined;
+    if (userExists) {
+      await insertEmp.run(...emp);
+    }
+  }
 }
 
 const MODIFIER_GROUP_SEED: [string, string, number][] = [
@@ -375,12 +386,19 @@ export async function seedDatabase(options: { reset?: boolean } = {}): Promise<D
   if (!options.reset) {
     const existing = await db.prepare('SELECT COUNT(*) as c FROM restaurants').get() as { c: number };
     if (existing.c > 0) {
+      const resetMarker = await db
+        .prepare(`SELECT COUNT(*) as c FROM audit_logs WHERE action = 'SYSTEM_FACTORY_RESET'`)
+        .get() as { c: number };
       await withMySqlTransaction(async (tx) => {
-        await ensurePermissionsAndEmployeesSeeded(tx);
-        await ensureModifiersSeeded(tx);
-        await ensureCustomersSeeded(tx);
-        await ensureExpensesSeeded(tx);
-        await ensureInventoryAndPurchasingSeeded(tx);
+        if (Number(resetMarker?.c ?? 0) > 0) {
+          await ensurePermissionsSeeded(tx);
+        } else {
+          await ensurePermissionsAndEmployeesSeeded(tx);
+          await ensureModifiersSeeded(tx);
+          await ensureCustomersSeeded(tx);
+          await ensureExpensesSeeded(tx);
+          await ensureInventoryAndPurchasingSeeded(tx);
+        }
       });
       return await getDatabaseStatus();
     }

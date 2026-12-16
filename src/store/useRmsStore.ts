@@ -495,8 +495,7 @@ export const useRmsStore = create<RmsState>((set, get) => ({
           restaurantConfig: data.restaurantConfig ?? s.restaurantConfig,
           tables: nextTables,
           diningAreas: Array.isArray(data.diningAreas) ? data.diningAreas : s.diningAreas,
-          waiters:
-            Array.isArray(data.waiters) && data.waiters.length > 0 ? data.waiters : s.waiters,
+          waiters: Array.isArray(data.waiters) ? data.waiters : s.waiters,
           reservations: nextReservations,
           categories: Array.isArray(data.categories) ? data.categories : s.categories,
           menuItems: Array.isArray(data.menuItems) ? data.menuItems : s.menuItems,
@@ -507,12 +506,16 @@ export const useRmsStore = create<RmsState>((set, get) => ({
           cashSession:
             data.cashSession !== undefined ? data.cashSession : s.cashSession,
           notifications: liveNotifs,
+          selectedTableId:
+            s.selectedTableId && nextTables.some((t: RestaurantTable) => t.id === s.selectedTableId)
+              ? s.selectedTableId
+              : (nextTables[0]?.id ?? null),
           waiterActiveTableId: nextTables.some((t: RestaurantTable) => t.id === s.waiterActiveTableId)
             ? s.waiterActiveTableId
-            : (nextTables[0]?.id ?? s.waiterActiveTableId),
+            : (nextTables[0]?.id ?? ''),
           posActiveOrderId: nextOrders.some((o: Order) => o.id === s.posActiveOrderId)
             ? s.posActiveOrderId
-            : (nextOrders[0]?.id ?? s.posActiveOrderId),
+            : (nextOrders[0]?.id ?? ''),
           dbLoaded: true,
         };
       });
