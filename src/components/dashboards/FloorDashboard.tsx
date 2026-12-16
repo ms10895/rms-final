@@ -8,7 +8,11 @@ import {
   Clock,
   CreditCard,
   GitMerge,
+  Maximize2,
+  Minimize2,
+  Monitor,
   Plus,
+  RefreshCw,
   Sparkles,
   Timer,
   UserCheck,
@@ -63,6 +67,7 @@ const STATUS_META: Record<
 export const FloorDashboard: React.FC = () => {
   const {
     authUser,
+    restaurantConfig,
     tables,
     diningAreas,
     waiters,
@@ -101,6 +106,9 @@ export const FloorDashboard: React.FC = () => {
 
   const [areaFilter, setAreaFilter] = useState<'ALL' | DiningArea>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | TableStatus>('ALL');
+  const [fullscreenFloor, setFullscreenFloor] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [fsInspectorOpen, setFsInspectorOpen] = useState(false);
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [mergeModalOpen, setMergeModalOpen] = useState(false);
 
@@ -120,6 +128,37 @@ export const FloorDashboard: React.FC = () => {
   const [newTableAreaName, setNewTableAreaName] = useState('Main Dining');
   const [newTableCapacity, setNewTableCapacity] = useState(4);
   const [addingTable, setAddingTable] = useState(false);
+
+  useEffect(() => {
+    if (!fullscreenFloor) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === 'Escape' &&
+        !fsInspectorOpen &&
+        !transferModalOpen &&
+        !mergeModalOpen &&
+        !resModalOpen &&
+        !addTableOpen
+      ) {
+        setFullscreenFloor(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    fullscreenFloor,
+    fsInspectorOpen,
+    transferModalOpen,
+    mergeModalOpen,
+    resModalOpen,
+    addTableOpen,
+  ]);
+
+  const handleRefreshFloor = async () => {
+    setRefreshing(true);
+    await fetchBootstrap();
+    setRefreshing(false);
+  };
 
   const canAddTable = canAssignTableWaiter(authUser?.role);
   const canAssignWaiter = canAssignTableWaiter(authUser?.role);
@@ -246,8 +285,96 @@ export const FloorDashboard: React.FC = () => {
     }
   };
 
+  const delayedKitchenCount = useMemo(() => {
+    return tables.filter((table) => {
+      const order = table.activeOrderId
+        ? orders.find((o) => o.id === table.activeOrderId)
+        : undefined;
+      const timing = computeTableKitchenTiming(
+        table,
+        order,
+        kitchenTickets,
+        menuItems,
+        nowMs,
+        kitchenSyncedAtMs
+      );
+      return timing?.state === 'DELAYED';
+    }).length;
+  }, [tables, orders, kitchenTickets, menuItems, nowMs, kitchenSyncedAtMs]);
+
+  const liveClockLabel = useMemo(() => {
+    return new Date(nowMs).toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    });
+  }, [nowMs]);
+
   return (
-    <div className="space-y-6">
+    <div
+      className={cn(
+        'space-y-6',
+        fullscreenFloor &&
+          'fixed inset-0 z-50 bg-[#F8F8F8] dark:bg-[#0A0A0A] p-5 lg:p-7 overflow-y-auto'
+      )}
+    >
+      {/* Fullscreen Restaurant Display Header */}
+      {fullscreenFloor && (
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-2 border-b border-neutral-200 dark:border-neutral-800">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-ember-gradient flex items-center justify-center text-white shadow-sm">
+              <Monitor className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-extrabold font-display text-[#0A0A0A] dark:text-white tracking-tight">
+                  {restaurantConfig.name} · Live Floor Screen
+                </h1>
+                <StatusTag tone="emerald" label="LIVE" />
+                {delayedKitchenCount > 0 && (
+                  <StatusTag
+                    tone="red"
+                    label={`${delayedKitchenCount} Kitchen Overdue`}
+                    icon={<Timer className="w-3 h-3" />}
+                  />
+                )}
+              </div>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                Real-time dining floor & kitchen prep monitor · Tap any table to manage
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <div className="px-3.5 py-2 rounded-xl bg-white dark:bg-[#111111] border border-neutral-200 dark:border-neutral-800 flex items-center gap-2">
+              <Clock className="w-4 h-4 text-[#FF6B00]" />
+              <span className="text-sm font-bold font-mono-tabular text-[#0A0A0A] dark:text-white">
+                {liveClockLabel}
+              </span>
+            </div>
+            <Button
+              variant="outline"
+              onClick={() => void handleRefreshFloor()}
+              disabled={refreshing}
+            >
+              <RefreshCw className={cn('w-4 h-4', refreshing && 'animate-spin')} />
+              <span>{refreshing ? 'Syncing...' : 'Sync Floor'}</span>
+            </Button>
+            <Button
+              variant="dark"
+              onClick={() => {
+                setFsInspectorOpen(false);
+                setFullscreenFloor(false);
+              }}
+            >
+              <Minimize2 className="w-4 h-4" />
+              <span>Exit Fullscreen</span>
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* Top Summary Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
         {[
@@ -330,13 +457,36 @@ export const FloorDashboard: React.FC = () => {
               <span>Add Table</span>
             </Button>
           )}
+          {!fullscreenFloor && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void handleRefreshFloor()}
+                disabled={refreshing}
+                className="whitespace-nowrap"
+              >
+                <RefreshCw className={cn('w-4 h-4', refreshing && 'animate-spin')} />
+                <span>{refreshing ? 'Syncing...' : 'Sync Floor'}</span>
+              </Button>
+              <Button
+                variant="dark"
+                size="sm"
+                onClick={() => setFullscreenFloor(true)}
+                className="whitespace-nowrap"
+              >
+                <Maximize2 className="w-4 h-4" />
+                <span>Fullscreen Screen</span>
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
       {/* Main Split: Visual Table Floor + Selected Table Inspector */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Floor Grid */}
-        <div className="xl:col-span-8">
+        <div className={fullscreenFloor ? 'xl:col-span-12' : 'xl:col-span-8'}>
           {filteredTables.length === 0 ? (
             <EmptyState
               icon={<Utensils className="w-6 h-6" />}
@@ -355,7 +505,14 @@ export const FloorDashboard: React.FC = () => {
               }
             />
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+            <div
+              className={cn(
+                'grid gap-4',
+                fullscreenFloor
+                  ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6'
+                  : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3'
+              )}
+            >
               {filteredTables.map((table) => {
                 const order = table.activeOrderId
                   ? orders.find((o) => o.id === table.activeOrderId)
@@ -382,7 +539,10 @@ export const FloorDashboard: React.FC = () => {
                 return (
                   <button
                     key={table.id}
-                    onClick={() => selectTable(table.id)}
+                    onClick={() => {
+                      selectTable(table.id);
+                      if (fullscreenFloor) setFsInspectorOpen(true);
+                    }}
                     className={cn(
                       'text-left p-5 rounded-2xl bg-white dark:bg-[#111111] border transition-all duration-150 cursor-pointer flex flex-col justify-between min-h-[176px]',
                       meta.cardRing,
@@ -394,7 +554,12 @@ export const FloorDashboard: React.FC = () => {
                     <div>
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <h3 className="text-xl font-extrabold font-display text-[#0A0A0A] dark:text-white tracking-tight">
+                          <h3
+                            className={cn(
+                              'font-extrabold font-display text-[#0A0A0A] dark:text-white tracking-tight',
+                              fullscreenFloor ? 'text-2xl' : 'text-xl'
+                            )}
+                          >
                             {table.number}
                           </h3>
                           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
@@ -482,8 +647,9 @@ export const FloorDashboard: React.FC = () => {
           )}
         </div>
 
-        {/* Right Detail Panel */}
-        <Card className="xl:col-span-4 p-6 sticky top-22">
+        {/* Right Detail Panel (Workstation view) */}
+        {!fullscreenFloor && (
+          <Card className="xl:col-span-4 p-6 sticky top-22">
           {selectedTable ? (
             <div className="space-y-5">
               <div className="flex items-start justify-between gap-3">
@@ -805,8 +971,161 @@ export const FloorDashboard: React.FC = () => {
               description="Add a dining table using the Add Table button to begin seating guests."
             />
           )}
-        </Card>
+          </Card>
+        )}
       </div>
+
+      {/* Fullscreen Mode Table Inspector Modal */}
+      <ModalDialog
+        open={fullscreenFloor && fsInspectorOpen && Boolean(selectedTable)}
+        onClose={() => setFsInspectorOpen(false)}
+        title={selectedTable ? `Table ${selectedTable.number} · Controls` : 'Table Controls'}
+        subtitle={
+          selectedTable
+            ? `${selectedTable.area} · Capacity ${selectedTable.capacity} guests`
+            : undefined
+        }
+        maxWidth="max-w-xl"
+      >
+        {selectedTable && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-neutral-500">Current Status</span>
+              <StatusTag
+                tone={STATUS_META[selectedTable.status].tone}
+                label={STATUS_META[selectedTable.status].label}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-neutral-600 dark:text-neutral-300 mb-1">
+                  Table Status
+                </label>
+                <select
+                  value={selectedTable.status}
+                  onChange={(e) => {
+                    const nextStatus = e.target.value as TableStatus;
+                    if (nextStatus === 'AVAILABLE') {
+                      updateTableStatus(selectedTable.id, 'AVAILABLE', undefined, 0);
+                    } else if (nextStatus === 'OCCUPIED') {
+                      updateTableStatus(
+                        selectedTable.id,
+                        'OCCUPIED',
+                        canAssignWaiter ? (selectedTable.assignedWaiter ?? waiters[0]) : undefined,
+                        selectedTable.guestCount > 0 ? selectedTable.guestCount : 2
+                      );
+                    } else {
+                      updateTableStatus(selectedTable.id, nextStatus);
+                    }
+                  }}
+                  className="w-full h-10 px-3 rounded-xl text-sm bg-[#F8F8F8] dark:bg-[#1C1C1C] border border-neutral-200 dark:border-neutral-800 text-[#0A0A0A] dark:text-white"
+                >
+                  {(Object.keys(STATUS_META) as TableStatus[]).map((st) => (
+                    <option key={st} value={st}>
+                      {STATUS_META[st].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-neutral-600 dark:text-neutral-300 mb-1">
+                  Assigned Waiter
+                </label>
+                {canAssignWaiter ? (
+                  <select
+                    value={selectedTable.assignedWaiter ?? ''}
+                    onChange={(e) => assignTableWaiter(selectedTable.id, e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl text-sm bg-[#F8F8F8] dark:bg-[#1C1C1C] border border-neutral-200 dark:border-neutral-800 text-[#0A0A0A] dark:text-white"
+                  >
+                    <option value="">Unassigned</option>
+                    {waiters.map((w) => (
+                      <option key={w} value={w}>
+                        {w}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="h-10 px-3 rounded-xl text-sm bg-[#F8F8F8] dark:bg-[#1C1C1C] border border-neutral-200 dark:border-neutral-800 flex items-center">
+                    {selectedTable.assignedWaiter ?? 'Unassigned'}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {selectedOrder && selectedBill && (
+              <div className="p-3.5 rounded-xl bg-[#F8F8F8] dark:bg-[#1A1A1A] border border-neutral-200 dark:border-neutral-800 space-y-2 text-xs">
+                <div className="flex items-center justify-between font-semibold">
+                  <span>
+                    {selectedOrder.orderNumber} · {selectedOrder.guestCount} guests
+                    {selectedOrder.customerName ? ` (${selectedOrder.customerName})` : ''}
+                  </span>
+                  <span className="font-mono-tabular text-[#FF6B00] font-bold">
+                    {formatPKR(selectedBill.grandTotalRs)}
+                  </span>
+                </div>
+                {selectedKitchenTiming && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-neutral-500">Kitchen Prep</span>
+                    <span className="font-mono-tabular font-bold text-[#FF6B00]">
+                      {selectedKitchenTiming.label}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2 pt-2">
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setFsInspectorOpen(false);
+                  setFullscreenFloor(false);
+                  openWaiterForTable(selectedTable.id);
+                }}
+              >
+                <Plus className="w-4 h-4" />
+                <span>{selectedOrder ? 'Add Items' : 'Take Order'}</span>
+              </Button>
+              {selectedOrder ? (
+                <Button
+                  variant="dark"
+                  onClick={() => {
+                    setFsInspectorOpen(false);
+                    setFullscreenFloor(false);
+                    openPosForOrder(selectedOrder.id);
+                  }}
+                >
+                  <CreditCard className="w-4 h-4" />
+                  <span>View Bill</span>
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    if (selectedTable.status === 'AVAILABLE') {
+                      updateTableStatus(
+                        selectedTable.id,
+                        'OCCUPIED',
+                        canAssignWaiter ? (selectedTable.assignedWaiter ?? waiters[0]) : undefined,
+                        selectedTable.capacity
+                      );
+                    } else {
+                      updateTableStatus(selectedTable.id, 'AVAILABLE', undefined, 0);
+                    }
+                  }}
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>
+                    {selectedTable.status === 'AVAILABLE' ? 'Open Table' : 'Mark Available'}
+                  </span>
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+      </ModalDialog>
 
       {/* Transfer Table Modal */}
       <ModalDialog
