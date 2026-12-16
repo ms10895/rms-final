@@ -516,17 +516,17 @@ export async function seedDatabase(options: { reset?: boolean } = {}): Promise<D
     for (const a of areas) await insertArea.run(...a);
 
     const tables = [
-      ['tbl-01', 'br-gulberg', 'area-main', 'T-01', 4, 4, 'OCCUPIED', 'usr-waiter-1', 'ord-1042', '34m ago'],
+      ['tbl-01', 'br-gulberg', 'area-main', 'T-01', 4, 0, 'AVAILABLE', null, null, null],
       ['tbl-02', 'br-gulberg', 'area-main', 'T-02', 2, 0, 'AVAILABLE', null, null, null],
-      ['tbl-03', 'br-gulberg', 'area-main', 'T-03', 6, 5, 'BILLING', 'usr-waiter-2', 'ord-1040', '58m ago'],
-      ['tbl-04', 'br-gulberg', 'area-main', 'T-04', 4, 0, 'RESERVED', null, null, null],
-      ['tbl-05', 'br-gulberg', 'area-main', 'T-05', 4, 3, 'OCCUPIED', 'usr-waiter-1', 'ord-1043', '12m ago'],
-      ['tbl-06', 'br-gulberg', 'area-main', 'T-06', 2, 0, 'CLEANING', 'usr-waiter-3', null, 'Cleared 3m ago'],
-      ['tbl-07', 'br-gulberg', 'area-rooftop', 'T-07', 4, 4, 'OCCUPIED', 'usr-waiter-3', 'ord-1041', '27m ago'],
+      ['tbl-03', 'br-gulberg', 'area-main', 'T-03', 6, 0, 'AVAILABLE', null, null, null],
+      ['tbl-04', 'br-gulberg', 'area-main', 'T-04', 4, 0, 'AVAILABLE', null, null, null],
+      ['tbl-05', 'br-gulberg', 'area-main', 'T-05', 4, 0, 'AVAILABLE', null, null, null],
+      ['tbl-06', 'br-gulberg', 'area-main', 'T-06', 2, 0, 'AVAILABLE', null, null, null],
+      ['tbl-07', 'br-gulberg', 'area-rooftop', 'T-07', 4, 0, 'AVAILABLE', null, null, null],
       ['tbl-08', 'br-gulberg', 'area-rooftop', 'T-08', 6, 0, 'AVAILABLE', null, null, null],
-      ['tbl-09', 'br-gulberg', 'area-rooftop', 'T-09', 4, 0, 'RESERVED', null, null, null],
-      ['tbl-10', 'br-gulberg', 'area-rooftop', 'T-10', 2, 2, 'OCCUPIED', 'usr-waiter-4', 'ord-1044', '8m ago'],
-      ['tbl-11', 'br-gulberg', 'area-vip', 'VIP-01', 10, 8, 'OCCUPIED', 'usr-waiter-2', 'ord-1039', '46m ago'],
+      ['tbl-09', 'br-gulberg', 'area-rooftop', 'T-09', 4, 0, 'AVAILABLE', null, null, null],
+      ['tbl-10', 'br-gulberg', 'area-rooftop', 'T-10', 2, 0, 'AVAILABLE', null, null, null],
+      ['tbl-11', 'br-gulberg', 'area-vip', 'VIP-01', 10, 0, 'AVAILABLE', null, null, null],
       ['tbl-12', 'br-gulberg', 'area-vip', 'VIP-02', 8, 0, 'AVAILABLE', null, null, null],
     ];
     const insertTable = tx.prepare(

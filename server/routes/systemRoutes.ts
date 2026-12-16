@@ -142,8 +142,6 @@ systemRouter.post('/db/system-reset', requireAuth, requireRoles('OWNER'), async 
         'orders',
         'reservations',
         'customers',
-        'restaurant_tables',
-        'dining_areas',
         'product_modifiers',
         'modifier_options',
         'modifiers',
@@ -154,6 +152,16 @@ systemRouter.post('/db/system-reset', requireAuth, requireRoles('OWNER'), async 
       for (const tbl of tablesToWipe) {
         await tx.prepare(`DELETE FROM ${tbl}`).run();
       }
+
+      // Reset all restaurant tables to available, clearing waiters, guest counts, and active orders
+      await tx.prepare(
+        `UPDATE restaurant_tables
+         SET status = 'AVAILABLE',
+             guest_count = 0,
+             assigned_waiter_id = NULL,
+             active_order_id = NULL,
+             seated_at = NULL`
+      ).run();
 
       // Preserve all active OWNER credentials; remove all non-owner staff & employee records
       const ownerRows = await tx
