@@ -91,6 +91,14 @@ export const FloorDashboard: React.FC = () => {
     return () => window.clearInterval(id);
   }, []);
 
+  useEffect(() => {
+    void fetchBootstrap();
+    const timer = window.setInterval(() => {
+      void fetchBootstrap();
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [fetchBootstrap]);
+
   const [areaFilter, setAreaFilter] = useState<'ALL' | DiningArea>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | TableStatus>('ALL');
   const [transferModalOpen, setTransferModalOpen] = useState(false);
@@ -282,11 +290,11 @@ export const FloorDashboard: React.FC = () => {
       {/* Area Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1.5 p-1 rounded-xl bg-neutral-200/60 dark:bg-[#111111] border border-neutral-200 dark:border-neutral-800 overflow-x-auto">
-          {(['ALL', 'Main Dining', 'Rooftop Terrace', 'Private Lounge'] as const).map(
+          {(['ALL', ...diningAreas.map((a) => a.name)] as const).map(
             (area) => (
               <button
                 key={area}
-                onClick={() => setAreaFilter(area)}
+                onClick={() => setAreaFilter(area as 'ALL' | DiningArea)}
                 className={cn(
                   'px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer',
                   areaFilter === area
@@ -494,8 +502,41 @@ export const FloorDashboard: React.FC = () => {
                 />
               </div>
 
-              {/* Waiter Assignment */}
+              {/* Table Status Control */}
               <div className="pt-4 border-t border-neutral-100 dark:border-neutral-800 space-y-2">
+                <label className="text-xs font-semibold text-neutral-600 dark:text-neutral-300 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#FF6B00]" />
+                  <span>Table Status</span>
+                </label>
+                <select
+                  value={selectedTable.status}
+                  onChange={(e) => {
+                    const nextStatus = e.target.value as TableStatus;
+                    if (nextStatus === 'AVAILABLE') {
+                      updateTableStatus(selectedTable.id, 'AVAILABLE', undefined, 0);
+                    } else if (nextStatus === 'OCCUPIED') {
+                      updateTableStatus(
+                        selectedTable.id,
+                        'OCCUPIED',
+                        canAssignWaiter ? (selectedTable.assignedWaiter ?? waiters[0]) : undefined,
+                        selectedTable.guestCount > 0 ? selectedTable.guestCount : 2
+                      );
+                    } else {
+                      updateTableStatus(selectedTable.id, nextStatus);
+                    }
+                  }}
+                  className="w-full h-10 px-3 rounded-xl text-sm bg-[#F8F8F8] dark:bg-[#1C1C1C] border border-neutral-200 dark:border-neutral-800 text-[#0A0A0A] dark:text-white focus:outline-none focus:border-[#FF6B00]"
+                >
+                  {(Object.keys(STATUS_META) as TableStatus[]).map((st) => (
+                    <option key={st} value={st}>
+                      {STATUS_META[st].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Waiter Assignment */}
+              <div className="pt-3 border-t border-neutral-100 dark:border-neutral-800 space-y-2">
                 <label className="text-xs font-semibold text-neutral-600 dark:text-neutral-300 flex items-center gap-1.5">
                   <UserCheck className="w-3.5 h-3.5 text-[#FF6B00]" />
                   <span>Assigned Waiter</span>
@@ -506,9 +547,7 @@ export const FloorDashboard: React.FC = () => {
                     onChange={(e) => assignTableWaiter(selectedTable.id, e.target.value)}
                     className="w-full h-10 px-3 rounded-xl text-sm bg-[#F8F8F8] dark:bg-[#1C1C1C] border border-neutral-200 dark:border-neutral-800 text-[#0A0A0A] dark:text-white focus:outline-none focus:border-[#FF6B00]"
                   >
-                    <option value="" disabled>
-                      Select a waiter...
-                    </option>
+                    <option value="">Unassigned</option>
                     {waiters.map((w) => (
                       <option key={w} value={w}>
                         {w}
@@ -699,14 +738,18 @@ export const FloorDashboard: React.FC = () => {
                   ) : (
                     <Button
                       variant="outline"
-                      onClick={() =>
-                        updateTableStatus(
-                          selectedTable.id,
-                          selectedTable.status === 'AVAILABLE' ? 'OCCUPIED' : 'AVAILABLE',
-                          canAssignWaiter ? (selectedTable.assignedWaiter ?? waiters[0]) : undefined,
-                          selectedTable.capacity
-                        )
-                      }
+                      onClick={() => {
+                        if (selectedTable.status === 'AVAILABLE') {
+                          updateTableStatus(
+                            selectedTable.id,
+                            'OCCUPIED',
+                            canAssignWaiter ? (selectedTable.assignedWaiter ?? waiters[0]) : undefined,
+                            selectedTable.capacity
+                          );
+                        } else {
+                          updateTableStatus(selectedTable.id, 'AVAILABLE', undefined, 0);
+                        }
+                      }}
                     >
                       <CheckCircle2 className="w-4 h-4" />
                       <span>
@@ -755,7 +798,13 @@ export const FloorDashboard: React.FC = () => {
                 </div>
               </div>
             </div>
-          ) : null}
+          ) : (
+            <EmptyState
+              icon={<Utensils className="w-6 h-6" />}
+              title="No tables configured"
+              description="Add a dining table using the Add Table button to begin seating guests."
+            />
+          )}
         </Card>
       </div>
 

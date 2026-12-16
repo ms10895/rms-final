@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { getMySqlDb, withMySqlTransaction } from '../../db/mysql/client.ts';
 import { recordAuditLog, requireAuth, requireRoles } from '../auth.ts';
+import { broadcastBranchEvent } from '../realtime.ts';
 
 export const floorRouter = Router();
 
@@ -254,6 +255,7 @@ floorRouter.post('/floor/tables', requireRoles('OWNER', 'ADMIN', 'MANAGER'), asy
     details: `Created table ${tableNumber} (${capacity} seats)`,
   });
 
+  broadcastBranchEvent(actor.branchId, 'floor');
   res.status(201).json({ id });
 });
 
@@ -327,23 +329,23 @@ floorRouter.patch(
       nextStatus === 'AVAILABLE' || nextStatus === 'CLEANING' || nextStatus === 'PAID';
 
     const nextGuestCount =
-      data.guestCount !== undefined
-        ? data.guestCount
-        : isClearing
-          ? 0
+      nextStatus === 'AVAILABLE' || isClearing
+        ? 0
+        : data.guestCount !== undefined
+          ? data.guestCount
           : table.guest_count || 2;
 
     const nextSeatedAt =
-      data.seatedAt !== undefined
-        ? data.seatedAt
-        : nextStatus === 'AVAILABLE'
-          ? null
+      nextStatus === 'AVAILABLE'
+        ? null
+        : data.seatedAt !== undefined
+          ? data.seatedAt
           : nextStatus === 'OCCUPIED' && !table.seated_at
             ? 'Just now'
             : table.seated_at;
 
     const nextActiveOrderId = isClearing ? null : table.active_order_id;
-    if (nextStatus === 'AVAILABLE' && data.assignedWaiter === undefined) {
+    if (nextStatus === 'AVAILABLE' || (nextStatus === 'CLEANING' && data.assignedWaiter === undefined)) {
       nextWaiterId = null;
     }
 
@@ -388,6 +390,7 @@ floorRouter.patch(
       details: `Table ${table.table_number} updated (${nextStatus}${data.assignedWaiter ? `, Waiter: ${data.assignedWaiter}` : ''})`,
     });
 
+    broadcastBranchEvent(actor.branchId, 'floor');
     res.json({ ok: true });
   }
 );
@@ -478,6 +481,7 @@ floorRouter.post(
         details: `Transferred table ${summary.fromNum} to ${summary.toNum}`,
       });
 
+      broadcastBranchEvent(actor.branchId, 'floor');
       res.json({ ok: true });
     } catch (error) {
       if (error instanceof Error && error.message === 'NOT_FOUND') {
@@ -607,6 +611,7 @@ floorRouter.post(
         details: `Merged ${info.secondaryNum} into ${info.primaryNum}`,
       });
 
+      broadcastBranchEvent(actor.branchId, 'floor');
       res.json({ ok: true });
     } catch (error) {
       if (error instanceof Error && error.message === 'NOT_FOUND') {
@@ -688,6 +693,7 @@ floorRouter.post(
         details: `Reserved ${tableNum} for ${guestName} (${partySize} guests at ${reservedTime})`,
       });
 
+      broadcastBranchEvent(actor.branchId, 'floor');
       res.status(201).json({ id: resId });
     } catch (error) {
       if (error instanceof Error && error.message === 'TABLE_NOT_FOUND') {
@@ -772,6 +778,7 @@ floorRouter.patch(
         details: `Reservation for ${info.guest_name} (${info.table_number}) marked ${nextStatus}`,
       });
 
+      broadcastBranchEvent(actor.branchId, 'floor');
       res.json({ ok: true });
     } catch (error) {
       if (error instanceof Error && error.message === 'NOT_FOUND') {

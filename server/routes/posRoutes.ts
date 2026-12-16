@@ -10,6 +10,7 @@ import {
   verifyPassword,
   verifyTimingSafeText,
 } from '../auth.ts';
+import { broadcastBranchEvent } from '../realtime.ts';
 import { recalculateOrderInvoice } from './ordersRoutes.ts';
 
 export const posRouter = Router();
@@ -247,6 +248,7 @@ posRouter.patch(
         details: `Applied ${discountPct}% discount on ${info.order_number}`,
       });
 
+      broadcastBranchEvent(actor.branchId, 'pos');
       res.json({ ok: true, discountPercent: discountPct });
     } catch (error) {
       if (error instanceof Error && error.message === 'NOT_FOUND') {
@@ -304,6 +306,7 @@ posRouter.patch(
         details: `${info.orderNumber} moved to ${info.nextStatus}`,
       });
 
+      broadcastBranchEvent(actor.branchId, 'pos');
       res.json({ ok: true, status: info.nextStatus });
     } catch (error) {
       if (error instanceof Error && error.message === 'NOT_FOUND') {
@@ -493,6 +496,7 @@ posRouter.post(
             : `${summary.orderNumber} (${summary.invoiceNumber}) recorded Rs. ${summary.appliedRs} (${summary.status})`,
       });
 
+      broadcastBranchEvent(actor.branchId, 'pos');
       res.status(201).json(summary);
     } catch (error) {
       if (error instanceof Error) {
@@ -676,6 +680,7 @@ posRouter.post(
         details: `Voided ${summary.orderNumber}${summary.refundedRs > 0 ? ` (Refunded Rs. ${summary.refundedRs})` : ''} · Reason: ${reason} · Auth: ${authorizerName}`,
       });
 
+      broadcastBranchEvent(actor.branchId, 'pos');
       res.json({ ok: true, ...summary });
     } catch (error) {
       if (error instanceof Error && error.message === 'ORDER_NOT_FOUND') {
@@ -737,6 +742,7 @@ posRouter.post(
         details: `Opened shift drawer ${session.sessionCode} with float Rs. ${parsed.data.openingBalanceRs}`,
       });
 
+      broadcastBranchEvent(actor.branchId, 'pos');
       res.status(201).json(session);
     } catch (error) {
       if (error instanceof Error && error.message === 'SESSION_ALREADY_OPEN') {
@@ -793,6 +799,7 @@ posRouter.post(
         details: `${session.session_code}: Cash paid out Rs. ${parsed.data.amountRs} (${parsed.data.reason})`,
       });
 
+      broadcastBranchEvent(actor.branchId, 'pos');
       res.json({ ok: true });
     } catch (error) {
       if (error instanceof Error && error.message === 'NO_OPEN_SESSION') {
@@ -866,6 +873,7 @@ posRouter.post(
         details: `Closed ${summary.sessionCode}: Expected Rs. ${summary.expectedRs}, Counted Rs. ${summary.actualRs} (Variance Rs. ${summary.varianceRs})`,
       });
 
+      broadcastBranchEvent(actor.branchId, 'pos');
       res.json(summary);
     } catch (error) {
       if (error instanceof Error && error.message === 'NO_OPEN_SESSION') {

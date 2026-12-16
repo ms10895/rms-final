@@ -409,8 +409,9 @@ export const useRmsStore = create<RmsState>((set, get) => ({
       if (!res.ok) return;
       const data = await res.json();
       set((s) => {
-        const nextTables: RestaurantTable[] =
-          Array.isArray(data.tables) && data.tables.length > 0 ? data.tables : s.tables;
+        const nextTables: RestaurantTable[] = Array.isArray(data.tables)
+          ? data.tables
+          : s.tables;
         const nextOrders: Order[] = Array.isArray(data.orders) ? data.orders : s.orders;
         const nextTickets: KitchenTicket[] = Array.isArray(data.kitchenTickets)
           ? data.kitchenTickets
@@ -537,12 +538,15 @@ export const useRmsStore = create<RmsState>((set, get) => ({
           ? {
               ...t,
               status,
-              assignedWaiter: effectiveWaiterName ?? (status === 'AVAILABLE' ? undefined : t.assignedWaiter),
+              assignedWaiter:
+                status === 'AVAILABLE'
+                  ? undefined
+                  : effectiveWaiterName ?? (status === 'CLEANING' ? undefined : t.assignedWaiter),
               guestCount:
-                guestCount !== undefined
-                  ? guestCount
-                  : status === 'AVAILABLE' || status === 'CLEANING' || status === 'PAID'
-                    ? 0
+                status === 'AVAILABLE' || status === 'CLEANING' || status === 'PAID'
+                  ? 0
+                  : guestCount !== undefined
+                    ? guestCount
                     : t.guestCount || 2,
               seatedAt:
                 status === 'AVAILABLE'
@@ -628,21 +632,26 @@ export const useRmsStore = create<RmsState>((set, get) => ({
       return;
     }
 
+    const normalizedWaiter = waiterName.trim();
     set((s) => ({
-      tables: s.tables.map((t) => (t.id === tableId ? { ...t, assignedWaiter: waiterName } : t)),
+      tables: s.tables.map((t) =>
+        t.id === tableId ? { ...t, assignedWaiter: normalizedWaiter || undefined } : t
+      ),
     }));
 
     void get()
       .apiFetch(`/api/floor/tables/${tableId}`, {
         method: 'PATCH',
-        body: JSON.stringify({ assignedWaiter: waiterName }),
+        body: JSON.stringify({ assignedWaiter: normalizedWaiter || null }),
       })
       .then(async (res) => {
         if (res.ok) {
           void get().fetchBootstrap();
           get().pushToast({
-            title: 'Waiter Assigned',
-            description: `${waiterName} assigned to table.`,
+            title: normalizedWaiter ? 'Waiter Assigned' : 'Waiter Unassigned',
+            description: normalizedWaiter
+              ? `${normalizedWaiter} assigned to table.`
+              : 'Waiter removed from table.',
             variant: 'success',
           });
         } else {
@@ -838,6 +847,27 @@ export const useRmsStore = create<RmsState>((set, get) => ({
         throw new Error(data.error || 'Unable to submit order to kitchen.');
       }
 
+      if (orderType === 'DINE_IN' && tableId) {
+        set((s) => ({
+          tables: s.tables.map((t) =>
+            t.id === tableId
+              ? {
+                  ...t,
+                  status: t.status === 'BILLING' ? 'BILLING' : 'OCCUPIED',
+                  guestCount,
+                  activeOrderId: (data.orderId as string | undefined) ?? t.activeOrderId,
+                  assignedWaiter:
+                    t.assignedWaiter ?? (data.waiterName as string | undefined) ?? waiterName,
+                  seatedAt:
+                    t.status === 'OCCUPIED' || t.status === 'BILLING'
+                      ? (t.seatedAt ?? 'Just now')
+                      : 'Just now',
+                }
+              : t
+          ),
+        }));
+      }
+
       await get().fetchBootstrap();
 
       set((s) => ({
@@ -992,10 +1022,21 @@ export const useRmsStore = create<RmsState>((set, get) => ({
           it.id === itemId ? { ...it, ready: !it.ready } : it
         );
         const allReady = updatedItems.every((it) => it.ready);
+        const nextStatus = allReady
+          ? 'READY'
+          : kt.status === 'NEW' || kt.status === 'ACCEPTED' || kt.status === 'READY'
+            ? 'PREPARING'
+            : kt.status;
         return {
           ...kt,
           items: updatedItems,
-          status: allReady ? 'READY' : kt.status === 'NEW' || kt.status === 'READY' ? 'PREPARING' : kt.status,
+          status: nextStatus,
+          prepStartedAtMs:
+            nextStatus === 'PREPARING'
+              ? (kt.prepStartedAtMs ?? Date.now())
+              : kt.prepStartedAtMs,
+          elapsedMinutes:
+            nextStatus === 'PREPARING' && !kt.prepStartedAtMs ? 0 : kt.elapsedMinutes,
         };
       }),
     }));

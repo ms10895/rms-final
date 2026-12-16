@@ -65,6 +65,7 @@ export const KitchenDashboard: React.FC = () => {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
+    void fetchBootstrap();
     const timer = window.setInterval(() => {
       void fetchBootstrap();
     }, 12000);

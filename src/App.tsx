@@ -41,6 +41,7 @@ export default function App() {
     setActiveRoute,
     authReady,
     authUser,
+    authToken,
     checkAuthStatus,
     fetchBootstrap,
   } = useRmsStore();
@@ -50,12 +51,80 @@ export default function App() {
   }, [checkAuthStatus]);
 
   useEffect(() => {
-    if (!authUser) return;
+    if (!authUser || !authToken) return;
+
+    const controller = new AbortController();
+    let reconnectTimer: number | null = null;
+    let debounceTimer: number | null = null;
+
+    const scheduleSync = () => {
+      if (debounceTimer !== null) return;
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        void fetchBootstrap();
+      }, 120);
+    };
+
+    const connectStream = async () => {
+      while (!controller.signal.aborted) {
+        try {
+          const res = await fetch('/api/events', {
+            headers: { Authorization: `Bearer ${authToken}` },
+            signal: controller.signal,
+          });
+          if (!res.ok || !res.body) {
+            throw new Error(`SSE status ${res.status}`);
+          }
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          let currentEvent = 'message';
+
+          while (!controller.signal.aborted) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split(/\r?\n/);
+            buffer = lines.pop() ?? '';
+
+            for (const line of lines) {
+              if (line === '') {
+                currentEvent = 'message';
+              } else if (line.startsWith('event:')) {
+                currentEvent = line.slice(6).trim();
+              } else if (line.startsWith('data:') && currentEvent === 'rms_update') {
+                scheduleSync();
+              }
+            }
+          }
+        } catch {
+          if (controller.signal.aborted) break;
+        }
+
+        if (!controller.signal.aborted) {
+          await new Promise<void>((resolve) => {
+            reconnectTimer = window.setTimeout(() => {
+              reconnectTimer = null;
+              resolve();
+            }, 2500);
+          });
+        }
+      }
+    };
+
+    void connectStream();
+
     const timer = window.setInterval(() => {
       void fetchBootstrap();
     }, 30000);
-    return () => window.clearInterval(timer);
-  }, [authUser, fetchBootstrap]);
+
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+    };
+  }, [authUser, authToken, fetchBootstrap]);
 
   // Sync light / dark / system theme onto document.documentElement
   useEffect(() => {

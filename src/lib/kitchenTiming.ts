@@ -148,9 +148,9 @@ export function computeTableKitchenTiming(
   nowMs: number,
   syncedAtMs: number
 ): TableKitchenTiming | null {
-  const relatedTickets = kitchenTickets.filter((kt) =>
-    order ? kt.orderId === order.id : kt.tableNumber === table.number && kt.status !== 'SERVED'
-  );
+  const targetOrderId = order?.id ?? table.activeOrderId;
+  if (!targetOrderId) return null;
+  const relatedTickets = kitchenTickets.filter((kt) => kt.orderId === targetOrderId);
 
   if (relatedTickets.length === 0) return null;
 

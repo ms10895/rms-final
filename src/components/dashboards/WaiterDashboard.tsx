@@ -48,6 +48,7 @@ export const WaiterDashboard: React.FC = () => {
     updateOrderCustomerDetails,
     updateTableStatus,
     openPosForOrder,
+    fetchBootstrap,
   } = useRmsStore();
 
   const canAssignWaiter = canAssignTableWaiter(authUser?.role);
@@ -76,6 +77,20 @@ export const WaiterDashboard: React.FC = () => {
     orderType === 'DINE_IN' && activeTable?.activeOrderId
       ? orders.find((o) => o.id === activeTable.activeOrderId)
       : undefined;
+
+  useEffect(() => {
+    void fetchBootstrap();
+  }, [fetchBootstrap]);
+
+  useEffect(() => {
+    if (authUser?.role === 'WAITER') {
+      setWaiterName(authUser.name);
+      return;
+    }
+    if (waiters.length > 0 && !waiters.includes(waiterName)) {
+      setWaiterName(waiters[0]);
+    }
+  }, [authUser, waiters, waiterName]);
 
   const syncedContextRef = useRef<string>('');
   useEffect(() => {
@@ -512,7 +527,7 @@ export const WaiterDashboard: React.FC = () => {
         <div className="flex items-start justify-between gap-2 pb-3 border-b border-neutral-200 dark:border-neutral-800">
           <div>
             <p className="text-xs font-medium text-[#FF6B00]">
-              {orderType === 'DINE_IN' ? `Table ${activeTable?.number}` : orderType}
+              {orderType === 'DINE_IN' ? `Table ${activeTable?.number ?? '—'}` : orderType}
             </p>
             <h2 className="text-lg font-bold font-display text-[#0A0A0A] dark:text-white">
               {existingOrder ? existingOrder.orderNumber : 'New Order Ticket'}
@@ -591,7 +606,7 @@ export const WaiterDashboard: React.FC = () => {
                         {oi.ticketNumber} ·{' '}
                         <span
                           className={cn(
-                            oi.status === 'READY'
+                            oi.status === 'READY' || oi.status === 'SERVED'
                               ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
                               : undefined
                           )}
@@ -751,7 +766,11 @@ export const WaiterDashboard: React.FC = () => {
             variant="primary"
             size="lg"
             className="w-full"
-            disabled={cart.length === 0 || submitting}
+            disabled={
+              cart.length === 0 ||
+              submitting ||
+              (orderType === 'DINE_IN' && !activeTable)
+            }
             onClick={() => void handleSubmitToKitchen()}
           >
             <Send className="w-4 h-4" />

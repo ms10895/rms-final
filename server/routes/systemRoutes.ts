@@ -11,6 +11,7 @@ import {
   verifyPassword,
   verifyTimingSafeText,
 } from '../auth.ts';
+import { broadcastBranchEvent } from '../realtime.ts';
 
 export const systemRouter = Router();
 
@@ -63,6 +64,7 @@ systemRouter.post('/db/seed', requireAuth, requireRoles('OWNER', 'ADMIN'), async
         details: `Triggered MySQL ${reset ? 'reset & re-seed' : 'verification'}.`,
       });
     }
+    broadcastBranchEvent(req.authUser?.branchId ?? 'br-gulberg', 'system');
     res.json({ status });
   } catch (error) {
     console.error('DB seed error:', error);
@@ -142,6 +144,8 @@ systemRouter.post('/db/system-reset', requireAuth, requireRoles('OWNER'), async 
         'orders',
         'reservations',
         'customers',
+        'restaurant_tables',
+        'dining_areas',
         'product_modifiers',
         'modifier_options',
         'modifiers',
@@ -152,16 +156,6 @@ systemRouter.post('/db/system-reset', requireAuth, requireRoles('OWNER'), async 
       for (const tbl of tablesToWipe) {
         await tx.prepare(`DELETE FROM ${tbl}`).run();
       }
-
-      // Reset all restaurant tables to available, clearing waiters, guest counts, and active orders
-      await tx.prepare(
-        `UPDATE restaurant_tables
-         SET status = 'AVAILABLE',
-             guest_count = 0,
-             assigned_waiter_id = NULL,
-             active_order_id = NULL,
-             seated_at = NULL`
-      ).run();
 
       // Preserve all active OWNER credentials; remove all non-owner staff & employee records
       const ownerRows = await tx
@@ -222,6 +216,7 @@ systemRouter.post('/db/system-reset', requireAuth, requireRoles('OWNER'), async 
     });
 
     const status = await getDatabaseStatus();
+    broadcastBranchEvent(actor.branchId, 'system');
     res.json({ ok: true, status });
   } catch (error) {
     console.error('System reset error:', error);

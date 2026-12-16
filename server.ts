@@ -5,6 +5,7 @@ import path from 'node:path';
 import { checkMySqlConnection, getMySqlDb } from './db/mysql/client.ts';
 import { getDatabaseStatus, seedDatabase } from './db/seed.ts';
 import { requireAuth } from './server/auth.ts';
+import { subscribeBranchEvents } from './server/realtime.ts';
 import { authRouter } from './server/routes/authRoutes.ts';
 import { financeRouter } from './server/routes/financeRoutes.ts';
 import { loadFloorSnapshot, floorRouter } from './server/routes/floorRoutes.ts';
@@ -149,6 +150,10 @@ async function startServer() {
   app.use('/api', inventoryRouter);
   app.use('/api', usersRouter);
   app.use('/api', systemRouter);
+
+  app.get('/api/events', requireAuth, (req, res) => {
+    subscribeBranchEvents(req.authUser?.branchId ?? 'br-gulberg', req, res);
+  });
 
   app.get('/api/bootstrap', requireAuth, async (_req, res) => {
     try {

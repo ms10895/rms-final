@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { getMySqlDb, withMySqlTransaction } from '../../db/mysql/client.ts';
 import { recordAuditLog, requireAuth, requireRoles } from '../auth.ts';
+import { broadcastBranchEvent } from '../realtime.ts';
 import { deductRecipeStockForOrder } from './inventoryRoutes.ts';
 
 export const ordersRouter = Router();
@@ -55,12 +56,20 @@ const updateOrderCustomerSchema = z.object({
 const fromPaisa = (paisa: number) => Math.round(paisa / 100);
 
 function parseMySqlTimestamp(
-  value: string
+  value: unknown
 ): { displayTime: string; elapsedMinutes: number; createdAtMs: number } | null {
-  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(value)) {
-    return null;
+  if (!value) return null;
+  let parsedMs = Number.NaN;
+  if (value instanceof Date) {
+    parsedMs = value.getTime();
+  } else {
+    const str = String(value).trim();
+    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(str)) {
+      parsedMs = Date.parse(str.replace(' ', 'T') + 'Z');
+    } else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(str)) {
+      parsedMs = Date.parse(str);
+    }
   }
-  const parsedMs = Date.parse(value.replace(' ', 'T') + 'Z');
   if (Number.isNaN(parsedMs)) return null;
   const elapsedMinutes = Math.max(0, Math.floor((Date.now() - parsedMs) / 60000));
   const displayTime = new Date(parsedMs).toLocaleTimeString('en-US', {
@@ -70,6 +79,15 @@ function parseMySqlTimestamp(
     timeZone: 'Asia/Karachi',
   });
   return { displayTime, elapsedMinutes, createdAtMs: parsedMs };
+}
+
+function formatCurrentKarachiTime(): string {
+  return new Date().toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: 'Asia/Karachi',
+  });
 }
 
 function nextSequentialCode(
@@ -607,18 +625,17 @@ ordersRouter.post(
         }
 
         const existingOrder =
-          orderType === 'DINE_IN' && tableRow
+          orderType === 'DINE_IN' && tableRow && tableRow.active_order_id
             ? (await tx
                 .prepare(
                   `SELECT id, order_number, customer_name
                    FROM orders
-                   WHERE table_id = ? AND branch_id = ?
+                   WHERE id = ? AND table_id = ? AND branch_id = ?
                      AND status IN ('OPEN', 'BILLING', 'HELD')
                      AND deleted_at IS NULL
-                   ORDER BY created_at DESC
                    LIMIT 1`
                 )
-                .get(tableRow.id, actor.branchId) as
+                .get(tableRow.active_order_id, tableRow.id, actor.branchId) as
                 | { id: string; order_number: string; customer_name: string | null }
                 | undefined)
             : undefined;
@@ -640,14 +657,23 @@ ordersRouter.post(
                WHERE id = ?`
             )
             .run(guestCount, nextCustomerName, orderId);
+          const seatedLabel = formatCurrentKarachiTime();
           if (tableRow) {
             await tx
               .prepare(
                 `UPDATE restaurant_tables
-                 SET guest_count = ?, updated_at = CURRENT_TIMESTAMP(3)
-                 WHERE id = ? AND active_order_id = ?`
+                 SET status = CASE WHEN status = 'BILLING' THEN 'BILLING' ELSE 'OCCUPIED' END,
+                     guest_count = ?,
+                     assigned_waiter_id = COALESCE(assigned_waiter_id, ?),
+                     active_order_id = ?,
+                     seated_at = CASE
+                       WHEN status IN ('AVAILABLE', 'PAID', 'CLEANING', 'RESERVED') OR seated_at IS NULL THEN ?
+                       ELSE seated_at
+                     END,
+                     updated_at = CURRENT_TIMESTAMP(3)
+                 WHERE id = ?`
               )
-              .run(guestCount, tableRow.id, orderId);
+              .run(guestCount, waiterId, orderId, seatedLabel, tableRow.id);
           }
         } else {
           const allOrderNums = await tx
@@ -680,6 +706,7 @@ ordersRouter.post(
           );
 
           if (tableRow) {
+            const seatedLabel = formatCurrentKarachiTime();
             if (canAssignTableWaiter) {
               await tx.prepare(
                 `UPDATE restaurant_tables
@@ -687,20 +714,27 @@ ordersRouter.post(
                      guest_count = ?,
                      assigned_waiter_id = ?,
                      active_order_id = ?,
-                     seated_at = COALESCE(seated_at, 'Just now'),
+                     seated_at = CASE
+                       WHEN status IN ('AVAILABLE', 'PAID', 'CLEANING', 'RESERVED') OR seated_at IS NULL THEN ?
+                       ELSE seated_at
+                     END,
                      updated_at = CURRENT_TIMESTAMP(3)
                  WHERE id = ?`
-              ).run(guestCount, waiterId, orderId, tableRow.id);
+              ).run(guestCount, waiterId, orderId, seatedLabel, tableRow.id);
             } else {
               await tx.prepare(
                 `UPDATE restaurant_tables
                  SET status = CASE WHEN status = 'BILLING' THEN 'BILLING' ELSE 'OCCUPIED' END,
                      guest_count = ?,
+                     assigned_waiter_id = COALESCE(assigned_waiter_id, ?),
                      active_order_id = ?,
-                     seated_at = COALESCE(seated_at, 'Just now'),
+                     seated_at = CASE
+                       WHEN status IN ('AVAILABLE', 'PAID', 'CLEANING', 'RESERVED') OR seated_at IS NULL THEN ?
+                       ELSE seated_at
+                     END,
                      updated_at = CURRENT_TIMESTAMP(3)
                  WHERE id = ?`
-              ).run(guestCount, orderId, tableRow.id);
+              ).run(guestCount, waiterId, orderId, seatedLabel, tableRow.id);
             }
 
             await tx.prepare(
@@ -803,6 +837,7 @@ ordersRouter.post(
         details: `${result.orderNumber} (${result.tableLabel}) sent ${result.ticketNumber} (${result.lineCount} item lines, Waiter: ${result.waiterName})`,
       });
 
+      broadcastBranchEvent(actor.branchId, 'orders');
       res.status(201).json(result);
     } catch (error) {
       if (error instanceof Error) {
@@ -896,6 +931,7 @@ ordersRouter.patch(
         })`,
       });
 
+      broadcastBranchEvent(actor.branchId, 'orders');
       res.json({ ok: true });
     } catch (error) {
       if (error instanceof Error && error.message === 'NOT_FOUND') {
@@ -983,6 +1019,7 @@ ordersRouter.patch(
         details: `${info.ticket_number} (${info.order_number}) moved to ${nextStatus}`,
       });
 
+      broadcastBranchEvent(actor.branchId, 'kitchen');
       res.json({ ok: true, status: nextStatus });
     } catch (error) {
       if (error instanceof Error && error.message === 'NOT_FOUND') {
@@ -1047,14 +1084,26 @@ ordersRouter.patch(
         let nextTicketStatus = ticket.status;
         if (allReady && ticket.status !== 'SERVED') {
           nextTicketStatus = 'READY';
-        } else if (!allReady && (ticket.status === 'NEW' || ticket.status === 'READY')) {
+        } else if (
+          !allReady &&
+          (ticket.status === 'NEW' ||
+            ticket.status === 'ACCEPTED' ||
+            ticket.status === 'READY')
+        ) {
           nextTicketStatus = 'PREPARING';
         }
 
         if (nextTicketStatus !== ticket.status) {
           await tx.prepare(
-            `UPDATE kitchen_tickets SET status = ?, updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?`
-          ).run(nextTicketStatus, ticket.id);
+            `UPDATE kitchen_tickets
+             SET status = ?,
+                 prep_started_at = CASE
+                   WHEN ? = 'PREPARING' AND prep_started_at IS NULL THEN CURRENT_TIMESTAMP(3)
+                   ELSE prep_started_at
+                 END,
+                 updated_at = CURRENT_TIMESTAMP(3)
+             WHERE id = ?`
+          ).run(nextTicketStatus, nextTicketStatus, ticket.id);
         }
 
         return {
@@ -1076,6 +1125,7 @@ ordersRouter.patch(
         details: `${info.ticketNumber}: marked "${info.itemName}" ${info.ready ? 'READY' : 'PREPARING'}`,
       });
 
+      broadcastBranchEvent(actor.branchId, 'kitchen');
       res.json(info);
     } catch (error) {
       if (error instanceof Error && error.message === 'TICKET_NOT_FOUND') {
@@ -1132,6 +1182,7 @@ ordersRouter.patch(
       details: `${ticket.ticket_number} priority set to ${parsed.data.priority}`,
     });
 
+    broadcastBranchEvent(actor.branchId, 'kitchen');
     res.json({ ok: true, priority: parsed.data.priority });
   }
 );
