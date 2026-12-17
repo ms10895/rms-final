@@ -7,13 +7,11 @@ import {
   Lock,
   PauseCircle,
   PlayCircle,
-  Plus,
   Printer,
   Receipt,
   Search,
   ShieldAlert,
   Smartphone,
-  Trash2,
   Unlock,
   Wallet,
 } from 'lucide-react';
@@ -64,9 +62,6 @@ export const CashierDashboard: React.FC = () => {
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>('CASH');
   const [paymentAmountInput, setPaymentAmountInput] = useState<string>('');
   const [paymentRef, setPaymentRef] = useState('');
-  const [splitLines, setSplitLines] = useState<
-    { id: string; method: PaymentMethod; amountRs: number; reference?: string }[]
-  >([]);
   const [submittingPayment, setSubmittingPayment] = useState(false);
 
   const [receiptModalOpen, setReceiptModalOpen] = useState(false);
@@ -160,11 +155,7 @@ export const CashierDashboard: React.FC = () => {
     }
   };
 
-  const splitSumRs = splitLines.reduce((acc, s) => acc + s.amountRs, 0);
-  const effectivePayAmount =
-    splitLines.length > 0
-      ? splitSumRs
-      : Number(paymentAmountInput || remainingBalanceRs);
+  const effectivePayAmount = Number(paymentAmountInput || remainingBalanceRs);
 
   const previewChangeRs =
     remainingBalanceRs > 0 && effectivePayAmount > remainingBalanceRs
@@ -179,48 +170,23 @@ export const CashierDashboard: React.FC = () => {
       (breakdown ? Math.max(0, orderTenderedRs - breakdown.grandTotalRs) : 0)
     : 0;
 
-  const handleAddSplitLine = () => {
-    const amt = Math.round(Number(paymentAmountInput));
-    if (!amt || amt <= 0) return;
-    setSplitLines((prev) => [
-      ...prev,
-      {
-        id: `sp-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-        method: selectedMethod,
-        amountRs: amt,
-        reference: paymentRef.trim() || undefined,
-      },
-    ]);
-    setPaymentAmountInput('');
-    setPaymentRef('');
-  };
-
   const handleCompletePayment = async () => {
     if (!activeOrder || remainingBalanceRs <= 0 || submittingPayment) return;
     const enteredAmount = Math.round(Number(paymentAmountInput) || remainingBalanceRs);
-    const splitsToSubmit =
-      splitLines.length > 0
-        ? splitLines.map((s) => ({
-            method: s.method,
-            amountRs: s.amountRs,
-            reference: s.reference,
-          }))
-        : [
-            {
-              method: selectedMethod,
-              amountRs: enteredAmount,
-              reference: paymentRef.trim() || undefined,
-            },
-          ];
 
     setSubmittingPayment(true);
     const ok = await recordPosPayment({
       orderId: activeOrder.id,
-      splits: splitsToSubmit,
+      splits: [
+        {
+          method: selectedMethod,
+          amountRs: enteredAmount,
+          reference: paymentRef.trim() || undefined,
+        },
+      ],
     });
     setSubmittingPayment(false);
     if (ok) {
-      setSplitLines([]);
       setPaymentAmountInput('');
       setPaymentRef('');
     }
@@ -369,7 +335,6 @@ export const CashierDashboard: React.FC = () => {
                     key={ord.id}
                     onClick={() => {
                       setPosActiveOrder(ord.id);
-                      setSplitLines([]);
                       setPaymentAmountInput('');
                     }}
                     className={cn(
@@ -633,7 +598,7 @@ export const CashierDashboard: React.FC = () => {
                   Settle Payment
                 </h3>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                  Supports full, partial, and multi-method split payments
+                  Supports full and partial bill settlement
                 </p>
               </div>
 
@@ -663,26 +628,15 @@ export const CashierDashboard: React.FC = () => {
                   <label className="block text-xs font-medium text-neutral-600 dark:text-neutral-300 mb-1">
                     Amount (PKR)
                   </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="number"
-                      min={0}
-                      disabled={isOrderLocked || remainingBalanceRs <= 0}
-                      value={paymentAmountInput}
-                      onChange={(e) => setPaymentAmountInput(e.target.value)}
-                      placeholder={String(remainingBalanceRs)}
-                      className="flex-1 h-10 px-3 rounded-xl text-sm font-mono-tabular bg-[#F8F8F8] dark:bg-[#1C1C1C] border border-neutral-200 dark:border-neutral-800 text-[#0A0A0A] dark:text-white focus:outline-none focus:border-[#FF6B00]"
-                    />
-                    <Button
-                      variant="outline"
-                      size="md"
-                      disabled={isOrderLocked || remainingBalanceRs <= 0}
-                      onClick={handleAddSplitLine}
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Split</span>
-                    </Button>
-                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    disabled={isOrderLocked || remainingBalanceRs <= 0}
+                    value={paymentAmountInput}
+                    onChange={(e) => setPaymentAmountInput(e.target.value)}
+                    placeholder={String(remainingBalanceRs)}
+                    className="w-full h-10 px-3 rounded-xl text-sm font-mono-tabular bg-[#F8F8F8] dark:bg-[#1C1C1C] border border-neutral-200 dark:border-neutral-800 text-[#0A0A0A] dark:text-white focus:outline-none focus:border-[#FF6B00]"
+                  />
                 </div>
 
                 {selectedMethod !== 'CASH' && (
@@ -700,36 +654,6 @@ export const CashierDashboard: React.FC = () => {
                   </div>
                 )}
               </div>
-
-              {/* Split Payment Lines */}
-              {splitLines.length > 0 && (
-                <div className="space-y-2 pt-2 border-t border-neutral-200 dark:border-neutral-800">
-                  <p className="text-xs font-semibold text-neutral-600 dark:text-neutral-300">
-                    Split Tender Breakdown
-                  </p>
-                  {splitLines.map((sp) => (
-                    <div
-                      key={sp.id}
-                      className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#F8F8F8] dark:bg-[#1C1C1C] text-xs"
-                    >
-                      <span>{sp.method}</span>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono-tabular font-bold">
-                          {formatPKR(sp.amountRs)}
-                        </span>
-                        <button
-                          onClick={() =>
-                            setSplitLines((prev) => prev.filter((x) => x.id !== sp.id))
-                          }
-                          className="text-neutral-400 hover:text-red-500 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
 
               {previewChangeRs > 0 && !isOrderLocked && activeOrder.status !== 'HELD' && (
                 <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-1 text-xs">
