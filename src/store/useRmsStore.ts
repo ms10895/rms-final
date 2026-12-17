@@ -528,9 +528,11 @@ export const useRmsStore = create<RmsState>((set, get) => ({
   selectTable: (tableId) => set({ selectedTableId: tableId }),
 
   updateTableStatus: (tableId, status, waiterName, guestCount) => {
-    const canAssign = canAssignTableWaiter(get().authUser?.role);
+    const state = get();
+    const canAssign =
+      canAssignTableWaiter(state.authUser?.role) && canAssignTableWaiter(state.activeRole);
     const effectiveWaiterName = canAssign ? waiterName : undefined;
-    const targetTable = get().tables.find((t) => t.id === tableId);
+    const targetTable = state.tables.find((t) => t.id === tableId);
 
     set((s) => ({
       tables: s.tables.map((t) =>
@@ -539,9 +541,11 @@ export const useRmsStore = create<RmsState>((set, get) => ({
               ...t,
               status,
               assignedWaiter:
-                status === 'AVAILABLE'
-                  ? undefined
-                  : effectiveWaiterName ?? (status === 'CLEANING' ? undefined : t.assignedWaiter),
+                effectiveWaiterName !== undefined
+                  ? effectiveWaiterName || undefined
+                  : status === 'AVAILABLE' || status === 'CLEANING'
+                    ? undefined
+                    : t.assignedWaiter,
               guestCount:
                 status === 'AVAILABLE' || status === 'CLEANING' || status === 'PAID'
                   ? 0
@@ -623,7 +627,8 @@ export const useRmsStore = create<RmsState>((set, get) => ({
   },
 
   assignTableWaiter: (tableId, waiterName) => {
-    if (!canAssignTableWaiter(get().authUser?.role)) {
+    const state = get();
+    if (!canAssignTableWaiter(state.authUser?.role) || !canAssignTableWaiter(state.activeRole)) {
       get().pushToast({
         title: 'Permission Restricted',
         description: 'Only Floor Manager, Administrator, or Owner can assign a waiter to a table.',
@@ -663,6 +668,14 @@ export const useRmsStore = create<RmsState>((set, get) => ({
             variant: 'error',
           });
         }
+      })
+      .catch(() => {
+        void get().fetchBootstrap();
+        get().pushToast({
+          title: 'Assignment Failed',
+          description: 'Unable to reach server to update waiter assignment.',
+          variant: 'error',
+        });
       });
   },
 
@@ -848,6 +861,8 @@ export const useRmsStore = create<RmsState>((set, get) => ({
       }
 
       if (orderType === 'DINE_IN' && tableId) {
+        const canAssign =
+          canAssignTableWaiter(get().authUser?.role) && canAssignTableWaiter(get().activeRole);
         set((s) => ({
           tables: s.tables.map((t) =>
             t.id === tableId
@@ -857,7 +872,7 @@ export const useRmsStore = create<RmsState>((set, get) => ({
                   guestCount,
                   activeOrderId: (data.orderId as string | undefined) ?? t.activeOrderId,
                   assignedWaiter:
-                    t.assignedWaiter ?? (data.waiterName as string | undefined) ?? waiterName,
+                    canAssign && waiterName ? waiterName : t.assignedWaiter,
                   seatedAt:
                     t.status === 'OCCUPIED' || t.status === 'BILLING'
                       ? (t.seatedAt ?? 'Just now')

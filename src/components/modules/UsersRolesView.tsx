@@ -46,7 +46,7 @@ type ResetPasswordForm = z.infer<typeof resetPasswordSchema>;
 export const UsersRolesView: React.FC<{ initialTab?: 'accounts' | 'roster' | 'matrix' }> = ({
   initialTab = 'accounts',
 }) => {
-  const { authUser, apiFetch, pushToast } = useRmsStore();
+  const { authUser, apiFetch, fetchBootstrap, pushToast } = useRmsStore();
   const [tab, setTab] = useState<'accounts' | 'roster' | 'matrix'>(initialTab);
   const [users, setUsers] = useState<StaffAccountRecord[]>([]);
   const [roles, setRoles] = useState<RoleWithPermissions[]>([]);
@@ -143,7 +143,7 @@ export const UsersRolesView: React.FC<{ initialTab?: 'accounts' | 'roster' | 'ma
       });
       createForm.reset();
       setCreateOpen(false);
-      await loadData();
+      await Promise.all([loadData(), fetchBootstrap()]);
     } catch (error) {
       pushToast({
         title: 'Provisioning Error',
@@ -170,7 +170,7 @@ export const UsersRolesView: React.FC<{ initialTab?: 'accounts' | 'roster' | 'ma
         description: `${user.name} access updated.`,
         variant: 'info',
       });
-      await loadData();
+      await Promise.all([loadData(), fetchBootstrap()]);
     } catch (error) {
       pushToast({
         title: 'Action Blocked',
@@ -198,7 +198,7 @@ export const UsersRolesView: React.FC<{ initialTab?: 'accounts' | 'roster' | 'ma
         description: `${user.name} reassigned to ${ROLE_LABELS[nextRole]}.`,
         variant: 'success',
       });
-      await loadData();
+      await Promise.all([loadData(), fetchBootstrap()]);
     } catch (error) {
       pushToast({
         title: 'Role Update Failed',

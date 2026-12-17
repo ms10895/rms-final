@@ -83,7 +83,7 @@ export async function loadFloorSnapshot(branchId = 'br-gulberg') {
               u.name AS assigned_waiter, rt.active_order_id, rt.seated_at
        FROM restaurant_tables rt
        JOIN dining_areas da ON da.id = rt.dining_area_id
-       LEFT JOIN users u ON u.id = rt.assigned_waiter_id
+       LEFT JOIN users u ON u.id = rt.assigned_waiter_id AND u.is_active = 1 AND u.deleted_at IS NULL
        WHERE rt.branch_id = ? AND rt.deleted_at IS NULL
        ORDER BY da.sort_order, rt.table_number`
     )
@@ -345,7 +345,10 @@ floorRouter.patch(
             : table.seated_at;
 
     const nextActiveOrderId = isClearing ? null : table.active_order_id;
-    if (nextStatus === 'AVAILABLE' || (nextStatus === 'CLEANING' && data.assignedWaiter === undefined)) {
+    if (
+      (data.status === 'AVAILABLE' || data.status === 'CLEANING') &&
+      data.assignedWaiter === undefined
+    ) {
       nextWaiterId = null;
     }
 

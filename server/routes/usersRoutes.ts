@@ -10,6 +10,7 @@ import {
   revokeAllUserSessions,
 } from '../auth.ts';
 import type { UserRoleCode } from '../auth.ts';
+import { broadcastBranchEvent } from '../realtime.ts';
 
 export const usersRouter = Router();
 
@@ -184,6 +185,7 @@ usersRouter.post('/users', requireRoles('OWNER', 'ADMIN'), async (req, res) => {
       details: `Created ${roleCode} account for ${name} (${normalizedEmail})`,
     });
 
+    broadcastBranchEvent(actor.branchId, 'system');
     res.status(201).json({ id: userId });
   } catch (error) {
     console.error('Create user error:', error);
@@ -349,6 +351,7 @@ usersRouter.patch('/users/:id', requireRoles('OWNER', 'ADMIN'), async (req, res)
       details: `Updated ${target.email}: ${changes.join(', ') || 'profile details'}`,
     });
 
+    broadcastBranchEvent(actor.branchId, 'system');
     res.json({ ok: true });
   } catch (error) {
     if (error instanceof Error && error.message === 'INVALID_ROLE') {

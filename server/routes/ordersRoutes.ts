@@ -485,6 +485,7 @@ ordersRouter.post(
 
         let waiterId = actor.id;
         let resolvedWaiterName = actor.name;
+        let assignedWaiterRowId: string | null = null;
         if (canAssignTableWaiter && waiterName) {
           const waiterRow = await tx
             .prepare(
@@ -496,6 +497,7 @@ ordersRouter.post(
           if (waiterRow) {
             waiterId = waiterRow.id;
             resolvedWaiterName = waiterRow.name;
+            assignedWaiterRowId = waiterRow.id;
           }
         }
 
@@ -659,21 +661,38 @@ ordersRouter.post(
             .run(guestCount, nextCustomerName, orderId);
           const seatedLabel = formatCurrentKarachiTime();
           if (tableRow) {
-            await tx
-              .prepare(
-                `UPDATE restaurant_tables
-                 SET status = CASE WHEN status = 'BILLING' THEN 'BILLING' ELSE 'OCCUPIED' END,
-                     guest_count = ?,
-                     assigned_waiter_id = COALESCE(assigned_waiter_id, ?),
-                     active_order_id = ?,
-                     seated_at = CASE
-                       WHEN status IN ('AVAILABLE', 'PAID', 'CLEANING', 'RESERVED') OR seated_at IS NULL THEN ?
-                       ELSE seated_at
-                     END,
-                     updated_at = CURRENT_TIMESTAMP(3)
-                 WHERE id = ?`
-              )
-              .run(guestCount, waiterId, orderId, seatedLabel, tableRow.id);
+            if (canAssignTableWaiter && assignedWaiterRowId) {
+              await tx
+                .prepare(
+                  `UPDATE restaurant_tables
+                   SET status = CASE WHEN status = 'BILLING' THEN 'BILLING' ELSE 'OCCUPIED' END,
+                       guest_count = ?,
+                       assigned_waiter_id = ?,
+                       active_order_id = ?,
+                       seated_at = CASE
+                         WHEN status IN ('AVAILABLE', 'PAID', 'CLEANING', 'RESERVED') OR seated_at IS NULL THEN ?
+                         ELSE seated_at
+                       END,
+                       updated_at = CURRENT_TIMESTAMP(3)
+                   WHERE id = ?`
+                )
+                .run(guestCount, assignedWaiterRowId, orderId, seatedLabel, tableRow.id);
+            } else {
+              await tx
+                .prepare(
+                  `UPDATE restaurant_tables
+                   SET status = CASE WHEN status = 'BILLING' THEN 'BILLING' ELSE 'OCCUPIED' END,
+                       guest_count = ?,
+                       active_order_id = ?,
+                       seated_at = CASE
+                         WHEN status IN ('AVAILABLE', 'PAID', 'CLEANING', 'RESERVED') OR seated_at IS NULL THEN ?
+                         ELSE seated_at
+                       END,
+                       updated_at = CURRENT_TIMESTAMP(3)
+                   WHERE id = ?`
+                )
+                .run(guestCount, orderId, seatedLabel, tableRow.id);
+            }
           }
         } else {
           const allOrderNums = await tx
@@ -707,7 +726,7 @@ ordersRouter.post(
 
           if (tableRow) {
             const seatedLabel = formatCurrentKarachiTime();
-            if (canAssignTableWaiter) {
+            if (canAssignTableWaiter && assignedWaiterRowId) {
               await tx.prepare(
                 `UPDATE restaurant_tables
                  SET status = CASE WHEN status = 'BILLING' THEN 'BILLING' ELSE 'OCCUPIED' END,
@@ -720,13 +739,12 @@ ordersRouter.post(
                      END,
                      updated_at = CURRENT_TIMESTAMP(3)
                  WHERE id = ?`
-              ).run(guestCount, waiterId, orderId, seatedLabel, tableRow.id);
+              ).run(guestCount, assignedWaiterRowId, orderId, seatedLabel, tableRow.id);
             } else {
               await tx.prepare(
                 `UPDATE restaurant_tables
                  SET status = CASE WHEN status = 'BILLING' THEN 'BILLING' ELSE 'OCCUPIED' END,
                      guest_count = ?,
-                     assigned_waiter_id = COALESCE(assigned_waiter_id, ?),
                      active_order_id = ?,
                      seated_at = CASE
                        WHEN status IN ('AVAILABLE', 'PAID', 'CLEANING', 'RESERVED') OR seated_at IS NULL THEN ?
@@ -734,7 +752,7 @@ ordersRouter.post(
                      END,
                      updated_at = CURRENT_TIMESTAMP(3)
                  WHERE id = ?`
-              ).run(guestCount, waiterId, orderId, seatedLabel, tableRow.id);
+              ).run(guestCount, orderId, seatedLabel, tableRow.id);
             }
 
             await tx.prepare(

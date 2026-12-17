@@ -36,6 +36,7 @@ interface DraftCartItem {
 export const WaiterDashboard: React.FC = () => {
   const {
     authUser,
+    activeRole,
     restaurantConfig,
     tables,
     waiters,
@@ -51,12 +52,11 @@ export const WaiterDashboard: React.FC = () => {
     fetchBootstrap,
   } = useRmsStore();
 
-  const canAssignWaiter = canAssignTableWaiter(authUser?.role);
+  const canAssignWaiter =
+    canAssignTableWaiter(authUser?.role) && canAssignTableWaiter(activeRole);
   const [orderType, setOrderType] = useState<OrderType>('DINE_IN');
   const [guestCount, setGuestCount] = useState(2);
-  const [waiterName, setWaiterName] = useState(
-    authUser?.role === 'WAITER' ? authUser.name : (waiters[0] ?? 'Bilal Ahmed')
-  );
+  const [waiterName, setWaiterName] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [savingCustomerInfo, setSavingCustomerInfo] = useState(false);
   const [priority, setPriority] = useState<'NORMAL' | 'HIGH' | 'RUSH'>('NORMAL');
@@ -83,25 +83,25 @@ export const WaiterDashboard: React.FC = () => {
   }, [fetchBootstrap]);
 
   useEffect(() => {
-    if (authUser?.role === 'WAITER') {
-      setWaiterName(authUser.name);
-      return;
+    if (!canAssignWaiter) {
+      setWaiterName(authUser?.name ?? '');
     }
-    if (waiters.length > 0 && !waiters.includes(waiterName)) {
-      setWaiterName(waiters[0]);
-    }
-  }, [authUser, waiters, waiterName]);
+  }, [canAssignWaiter, authUser]);
 
   const syncedContextRef = useRef<string>('');
   useEffect(() => {
     const contextKey =
       orderType === 'DINE_IN'
-        ? `DINE_IN:${activeTable?.id ?? 'none'}:${existingOrder?.id ?? 'new'}:${existingOrder?.customerName ?? ''}:${existingOrder?.guestCount ?? ''}`
+        ? `DINE_IN:${activeTable?.id ?? 'none'}:${activeTable?.assignedWaiter ?? ''}:${existingOrder?.id ?? 'new'}:${existingOrder?.customerName ?? ''}:${existingOrder?.guestCount ?? ''}`
         : `${orderType}:counter`;
     if (syncedContextRef.current === contextKey) return;
     syncedContextRef.current = contextKey;
 
     if (orderType === 'DINE_IN') {
+      if (canAssignWaiter) {
+        const assigned = activeTable?.assignedWaiter ?? '';
+        setWaiterName(assigned && waiters.includes(assigned) ? assigned : '');
+      }
       if (existingOrder) {
         setCustomerName(existingOrder.customerName ?? '');
         setGuestCount(Math.max(1, existingOrder.guestCount || activeTable?.guestCount || 1));
@@ -114,7 +114,7 @@ export const WaiterDashboard: React.FC = () => {
     } else {
       setGuestCount((g) => Math.max(1, g));
     }
-  }, [orderType, activeTable, existingOrder]);
+  }, [orderType, activeTable, existingOrder, canAssignWaiter, waiters]);
 
   const categoryTabs = useMemo(() => {
     const activeNames = categories.filter((c) => c.isActive).map((c) => c.name);
@@ -235,7 +235,7 @@ export const WaiterDashboard: React.FC = () => {
       tableId: orderType === 'DINE_IN' ? activeTable?.id : undefined,
       orderType,
       guestCount: safeGuests,
-      waiterName: canAssignWaiter ? waiterName : undefined,
+      waiterName: canAssignWaiter && waiterName ? waiterName : undefined,
       customerName: existingOrder ? customerName.trim() : customerName.trim() || undefined,
       priority,
       items: cart.map((c): Omit<OrderItem, 'id' | 'status' | 'ticketNumber'> => ({
@@ -332,6 +332,11 @@ export const WaiterDashboard: React.FC = () => {
                   aria-label="Assigned Waiter"
                   className="h-9 px-3 rounded-xl text-xs font-medium bg-neutral-100 dark:bg-[#1C1C1C] border border-neutral-200 dark:border-neutral-800 text-[#0A0A0A] dark:text-white"
                 >
+                  <option value="">
+                    {activeTable?.assignedWaiter
+                      ? `Keep: ${activeTable.assignedWaiter}`
+                      : 'Unassigned (Keep Table Unassigned)'}
+                  </option>
                   {waiters.map((w) => (
                     <option key={w} value={w}>
                       Waiter: {w}

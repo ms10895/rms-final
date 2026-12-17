@@ -67,6 +67,7 @@ const STATUS_META: Record<
 export const FloorDashboard: React.FC = () => {
   const {
     authUser,
+    activeRole,
     restaurantConfig,
     tables,
     diningAreas,
@@ -160,8 +161,10 @@ export const FloorDashboard: React.FC = () => {
     setRefreshing(false);
   };
 
-  const canAddTable = canAssignTableWaiter(authUser?.role);
-  const canAssignWaiter = canAssignTableWaiter(authUser?.role);
+  const canAddTable =
+    canAssignTableWaiter(authUser?.role) && canAssignTableWaiter(activeRole);
+  const canAssignWaiter =
+    canAssignTableWaiter(authUser?.role) && canAssignTableWaiter(activeRole);
 
   const filteredTables = useMemo(() => {
     return tables.filter((t) => {
@@ -580,44 +583,49 @@ export const FloorDashboard: React.FC = () => {
                         </div>
                       )}
 
-                      {(table.status === 'OCCUPIED' || table.status === 'BILLING') && (
+                      {(table.status === 'OCCUPIED' ||
+                        table.status === 'BILLING' ||
+                        Boolean(table.assignedWaiter)) && (
                         <div className="mt-4 pt-3 border-t border-neutral-100 dark:border-neutral-800/80 space-y-1.5 text-xs">
-                          <div className="flex items-center justify-between">
-                            <span className="text-neutral-500 dark:text-neutral-400">Guests</span>
-                            <span className="font-mono-tabular font-semibold text-[#0A0A0A] dark:text-white">
-                              {table.guestCount} / {table.capacity}
-                            </span>
-                          </div>
+                          {(table.status === 'OCCUPIED' || table.status === 'BILLING') && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-neutral-500 dark:text-neutral-400">Guests</span>
+                              <span className="font-mono-tabular font-semibold text-[#0A0A0A] dark:text-white">
+                                {table.guestCount} / {table.capacity}
+                              </span>
+                            </div>
+                          )}
                           <div className="flex items-center justify-between">
                             <span className="text-neutral-500 dark:text-neutral-400">Waiter</span>
                             <span className="font-medium text-[#0A0A0A] dark:text-white truncate max-w-[120px]">
                               {table.assignedWaiter ?? 'Unassigned'}
                             </span>
                           </div>
-                          {kitchenTiming && (
-                            <div className="flex items-center justify-between gap-2 pt-0.5">
-                              <span className="inline-flex items-center gap-1 text-neutral-500 dark:text-neutral-400">
-                                <Timer className="w-3 h-3" />
-                                <span>Kitchen</span>
-                              </span>
-                              <span
-                                className={cn(
-                                  'inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono-tabular text-[11px] font-semibold',
-                                  kitchenTiming.state === 'DELAYED'
-                                    ? 'bg-red-500/15 text-red-600 dark:text-red-400'
-                                    : kitchenTiming.state === 'READY'
-                                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                      : kitchenTiming.state === 'COOKING'
-                                        ? 'bg-[#FF6B00]/15 text-[#FF6B00]'
-                                        : kitchenTiming.state === 'QUEUED'
-                                          ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
-                                          : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400'
-                                )}
-                              >
-                                {kitchenTiming.label}
-                              </span>
-                            </div>
-                          )}
+                          {(table.status === 'OCCUPIED' || table.status === 'BILLING') &&
+                            kitchenTiming && (
+                              <div className="flex items-center justify-between gap-2 pt-0.5">
+                                <span className="inline-flex items-center gap-1 text-neutral-500 dark:text-neutral-400">
+                                  <Timer className="w-3 h-3" />
+                                  <span>Kitchen</span>
+                                </span>
+                                <span
+                                  className={cn(
+                                    'inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono-tabular text-[11px] font-semibold',
+                                    kitchenTiming.state === 'DELAYED'
+                                      ? 'bg-red-500/15 text-red-600 dark:text-red-400'
+                                      : kitchenTiming.state === 'READY'
+                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                        : kitchenTiming.state === 'COOKING'
+                                          ? 'bg-[#FF6B00]/15 text-[#FF6B00]'
+                                          : kitchenTiming.state === 'QUEUED'
+                                            ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
+                                            : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400'
+                                  )}
+                                >
+                                  {kitchenTiming.label}
+                                </span>
+                              </div>
+                            )}
                         </div>
                       )}
                     </div>
@@ -708,25 +716,32 @@ export const FloorDashboard: React.FC = () => {
                   <span>Assigned Waiter</span>
                 </label>
                 {canAssignWaiter ? (
-                  <select
-                    value={selectedTable.assignedWaiter ?? ''}
-                    onChange={(e) => assignTableWaiter(selectedTable.id, e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl text-sm bg-[#F8F8F8] dark:bg-[#1C1C1C] border border-neutral-200 dark:border-neutral-800 text-[#0A0A0A] dark:text-white focus:outline-none focus:border-[#FF6B00]"
-                  >
-                    <option value="">Unassigned</option>
-                    {waiters.map((w) => (
-                      <option key={w} value={w}>
-                        {w}
-                      </option>
-                    ))}
-                  </select>
+                  <>
+                    <select
+                      value={selectedTable.assignedWaiter ?? ''}
+                      onChange={(e) => assignTableWaiter(selectedTable.id, e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl text-sm bg-[#F8F8F8] dark:bg-[#1C1C1C] border border-neutral-200 dark:border-neutral-800 text-[#0A0A0A] dark:text-white focus:outline-none focus:border-[#FF6B00]"
+                    >
+                      <option value="">Unassigned</option>
+                      {waiters.map((w) => (
+                        <option key={w} value={w}>
+                          {w}
+                        </option>
+                      ))}
+                    </select>
+                    {waiters.length === 0 && (
+                      <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                        No active Waiter or Floor Manager accounts available. Add staff in Users &amp; Roles.
+                      </p>
+                    )}
+                  </>
                 ) : (
                   <div className="w-full min-h-10 px-3 py-2 rounded-xl text-sm bg-[#F8F8F8] dark:bg-[#1C1C1C] border border-neutral-200 dark:border-neutral-800 flex items-center justify-between gap-2">
                     <span className="font-medium text-[#0A0A0A] dark:text-white truncate">
                       {selectedTable.assignedWaiter ?? 'Unassigned'}
                     </span>
                     <span className="text-[11px] text-neutral-500 dark:text-neutral-400 shrink-0">
-                      Manager / Admin / Owner only
+                      Owner / Admin / Floor Manager only
                     </span>
                   </div>
                 )}
@@ -1047,8 +1062,11 @@ export const FloorDashboard: React.FC = () => {
                     ))}
                   </select>
                 ) : (
-                  <div className="h-10 px-3 rounded-xl text-sm bg-[#F8F8F8] dark:bg-[#1C1C1C] border border-neutral-200 dark:border-neutral-800 flex items-center">
-                    {selectedTable.assignedWaiter ?? 'Unassigned'}
+                  <div className="h-10 px-3 rounded-xl text-sm bg-[#F8F8F8] dark:bg-[#1C1C1C] border border-neutral-200 dark:border-neutral-800 flex items-center justify-between gap-2">
+                    <span className="truncate">{selectedTable.assignedWaiter ?? 'Unassigned'}</span>
+                    <span className="text-[11px] text-neutral-500 dark:text-neutral-400 shrink-0">
+                      Owner / Admin / Floor Manager only
+                    </span>
                   </div>
                 )}
               </div>
